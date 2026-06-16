@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Auto X Tweet Agent</title>
+<style>
+  :root{--bg:#0b1220;--panel:#111827;--panel2:#1f2937;--text:#f8fafc;--muted:#94a3b8;--line:#334155;--accent:#38bdf8;--accent2:#22c55e;--warn:#f59e0b}
+  *{box-sizing:border-box} body{margin:0;font-family:Inter,system-ui,sans-serif;background:linear-gradient(180deg,#020617,#0f172a);color:var(--text)}
+  .wrap{max-width:1280px;margin:0 auto;padding:24px} h1{margin:0 0 8px;font-size:2rem} .sub{color:var(--muted);margin-bottom:20px}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:18px} .card{background:rgba(17,24,39,.95);border:1px solid var(--line);border-radius:16px;padding:18px;box-shadow:0 10px 30px rgba(0,0,0,.25)}
+  label{display:block;margin:12px 0 8px;font-weight:700;color:#dbeafe} input,textarea,select{width:100%;background:var(--panel2);color:var(--text);border:1px solid #475569;border-radius:12px;padding:12px 14px;font:inherit}
+  textarea{min-height:110px;resize:vertical} .row{display:grid;grid-template-columns:1fr 1fr;gap:12px} .btns{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
+  button{border:0;border-radius:12px;padding:12px 16px;font:inherit;font-weight:700;cursor:pointer} .primary{background:var(--accent);color:#082f49}.secondary{background:#1e293b;color:var(--text);border:1px solid #475569}.success{background:var(--accent2);color:#052e16}
+  .out{white-space:pre-wrap;background:#020617;border:1px solid #1e293b;border-radius:14px;padding:16px;min-height:380px;line-height:1.6}
+  .meta{display:flex;gap:12px;flex-wrap:wrap;margin-top:10px;color:var(--muted);font-size:.92rem} .pill{display:inline-block;padding:6px 10px;border-radius:999px;border:1px solid #334155;background:#0b1220;margin:6px 8px 0 0;color:#cbd5e1;cursor:pointer;font-size:.9rem}
+  .hint{margin-top:12px;color:var(--muted);font-size:.92rem} .badge{display:inline-block;padding:4px 8px;border-radius:999px;background:#0f172a;border:1px solid #334155;color:#cbd5e1;font-size:.8rem;margin-left:6px}
+  @media(max-width:900px){.grid,.row{grid-template-columns:1fr}.wrap{padding:16px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Auto X Tweet Agent <span class="badge">fetch + generate</span></h1>
+  <div class="sub">Masukkan URL, lalu agent akan coba ambil isi halaman dan langsung ubah jadi tweet/thread siap paste ke X.</div>
+  <div class="grid">
+    <section class="card">
+      <label for="url">URL website</label>
+      <input id="url" placeholder="https://contoh.com/artikel" />
+      <div class="row">
+        <div><label for="audience">Target audiens</label><input id="audience" placeholder="Contoh: audiens Indonesia" /></div>
+        <div><label for="tone">Tone</label><select id="tone"><option value="edukatif">Edukatif</option><option value="tajam">Tajam</option><option value="santai">Santai</option><option value="story">Storytelling</option><option value="jualan">Jualan halus</option></select></div>
+      </div>
+      <div class="row">
+        <div><label for="format">Format output</label><select id="format"><option value="thread">Thread</option><option value="single">Single tweet</option><option value="bundle" selected>Bundle</option><option value="all">Semua format</option></select></div>
+        <div><label for="count">Jumlah tweet</label><select id="count"><option>3</option><option selected>5</option><option>7</option><option>10</option></select></div>
+      </div>
+      <label for="focus">Fokus / tujuan</label>
+      <textarea id="focus" placeholder="Contoh: ambil insight praktis, statistik penting, dan angle yang paling menarik."></textarea>
+      <label for="cta">CTA opsional</label>
+      <input id="cta" placeholder="Contoh: reply 'MAU' kalau mau template lanjutannya" />
+      <label for="avoid">Hal yang dihindari</label>
+      <input id="avoid" placeholder="Contoh: terlalu teknis, terlalu formal, terlalu panjang" />
+      <div class="btns">
+        <button class="primary" id="generate">Generate tweet</button>
+        <button class="secondary" id="fill">Isi contoh</button>
+        <button class="secondary" id="reset">Reset</button>
+      </div>
+      <div class="hint">Pakai URL publik yang bisa diakses browser. Kalau situs diblok CORS, biasanya perlu backend/proxy untuk fetch otomatis.</div>
+      <div class="hint">
+        Template cepat:
+        <span class="pill" data-mode="review">Review artikel</span>
+        <span class="pill" data-mode="thread">Thread insight</span>
+        <span class="pill" data-mode="viral">Hook tajam</span>
+      </div>
+    </section>
+    <section class="card">
+      <label>Output siap salin</label>
+      <div id="out" class="out"></div>
+      <div class="meta"><div>Karakter: <span id="chars" style="color:#fde68a">0</span></div><div>Status: <span id="status">-</span></div></div>
+      <div class="btns"><button class="success" id="copy">Salin hasil</button></div>
+      <div class="hint">Agent akan: fetch isi website → deteksi judul, paragraf, heading → pilih poin utama → tulis tweet dalam bahasa Indonesia yang natural.</div>
+    </section>
+  </div>
+</div>
+<script>
+const el=id=>document.getElementById(id);
+async function fetchPage(url){
+  const res=await fetch(url,{mode:'cors'});
+  const html=await res.text();
+  const doc=new DOMParser().parseFromString(html,'text/html');
+  doc.querySelectorAll('script,style,noscript,svg,iframe').forEach(n=>n.remove());
+  const title=(doc.querySelector('title')?.innerText||'').trim();
+  const meta=doc.querySelector('meta[name="description"]')?.getAttribute('content')||'';
+  const headings=[...doc.querySelectorAll('h1,h2,h3')].slice(0,10).map(x=>x.innerText.trim()).filter(Boolean);
+  const paras=[...doc.querySelectorAll('p')].map(x=>x.innerText.trim()).filter(t=>t.length>40).slice(0,25);
+  const text=[title,meta,...headings,...paras].join('\n');
+  return {title,meta,headings,paras,text};
+}
+function pickLines(text){
+  return text.split(/\n+/).map(s=>s.trim()).filter(Boolean);
+}
+function summarize(lines){
+  const seen=new Set(); const out=[];
+  for(const line of lines){
+    const l=line.replace(/\s+/g,' ');
+    if(!l||l.length<30) continue;
+    const key=l.toLowerCase().slice(0,80);
+    if(seen.has(key)) continue;
+    seen.add(key); out.push(l);
+    if(out.length>=8) break;
+  }
+  return out;
+}
+function hook(topic,tone,audience){
+  const t=topic||'isi website ini';
+  const map={
+    edukatif:`Kalau Anda ${audience||'butuh insight cepat'}, ini ringkasan paling penting dari ${t}.`,
+    tajam:`Banyak orang baca ${t}, tapi cuma sedikit yang menangkap poin pentingnya.`,
+    santai:`Saya sudah baca ${t}, dan ini versi singkatnya biar nggak buang waktu.`,
+    story:`Awalnya saya kira ${t} cuma biasa saja. Ternyata ada poin penting yang gampang kelewat.`,
+    jualan:`Kalau Anda mau ambil manfaat dari ${t}, fokus dulu ke poin yang paling berdampak.`
+  };
+  return map[tone]||map.edukatif;
+}
+function makeTweets(data){
+  const base=data.lines.length?data.lines:['Poin inti belum terbaca jelas, jadi saya buat versi ringkas dari isi halaman.','Fokus utama artikel ini ada pada ide yang paling relevan untuk audiens Anda.','Yang paling penting adalah mengubah informasi menjadi aksi yang bisa dipraktikkan.'];
+  const tweets=[];
+  const n=Math.max(3,Math.min(parseInt(data.count)||5,10));
+  tweets.push(`1/${n} ${hook(data.title,data.tone,data.audience)}`);
+  base.slice(0,n-2).forEach((line,i)=>tweets.push(`${i+2}/${n} ${line}`));
+  tweets.push(`${n}/${n} ${data.cta||'Kalau mau, saya bisa ubah ini jadi versi thread yang lebih tajam.'}`+(data.avoid?` — hindari: ${data.avoid}`:''));
+  return tweets.join('\n\n');
+}
+function makeSingle(data){
+  const pts=data.lines.slice(0,4).join(' • ');
+  return `${hook(data.title,data.tone,data.audience)}\n\n${pts || 'Ringkasnya, konten ini memberi beberapa insight yang bisa langsung dipakai.'}\n\n${data.cta||'Simpan jika ingin saya lanjut buat versi pendeknya.'}`;
+}
+function makeBundle(data){
+  const single=makeSingle(data);
+  const thread=makeTweets(data);
+  return `HEADLINE:\n${hook(data.title,data.tone,data.audience)}\n\nSINGLE TWEET:\n${single}\n\nTHREAD:\n${thread}`;
+}
+function generateContent(data){
+  if(data.format==='single') return makeSingle(data);
+  if(data.format==='thread') return makeTweets(data);
+  if(data.format==='all') return `RINGKASAN:\n${data.lines.join('\n\n')}\n\n---\n\n${makeBundle(data)}`;
+  return makeBundle(data);
+}
+async function generate(){
+  const url=el('url').value.trim();
+  if(!url){el('status').textContent='URL belum diisi';return}
+  el('status').textContent='Fetching...';
+  try{
+    const page=await fetchPage(url);
+    const lines=summarize(pickLines([page.title,page.meta,...page.headings,...page.paras].join('\n')));
+    const data={title:page.title||url,tone:el('tone').value,audience:el('audience').value.trim(),format:el('format').value,count:el('count').value,cta:el('cta').value.trim(),avoid:el('avoid').value.trim(),lines};
+    const out=generateContent(data);
+    el('out').textContent=out;
+    el('chars').textContent=out.length;
+    el('status').textContent='Selesai';
+  }catch(err){
+    const fallback=`Gagal fetch langsung dari browser karena CORS / situs membatasi akses.\n\nSolusi: pasang backend proxy (mis. Node/Python) untuk mengambil HTML lalu kirim ke UI ini.\n\nAnda tetap bisa pakai template ini sebagai frontend, lalu sambungkan ke endpoint /fetch?url=...`;
+    el('out').textContent=fallback;
+    el('chars').textContent=fallback.length;
+    el('status').textContent='Gagal fetch';
+  }
+}
+el('generate').onclick=generate;
+el('copy').onclick=async()=>{const t=el('out').textContent.trim(); if(!t) return; await navigator.clipboard.writeText(t); const b=el('copy'); const o=b.textContent; b.textContent='Tersalin'; setTimeout(()=>b.textContent=o,1200)};
+el('fill').onclick=()=>{el('url').value='https://example.com'; el('audience').value='audiens Indonesia'; el('tone').value='edukatif'; el('format').value='all'; el('count').value='5'; el('focus').value='ambil insight penting dan ubah jadi tweet yang singkat'; el('cta').value="Reply 'MAU' kalau mau versi lanjutannya"; el('avoid').value='terlalu panjang'; generate()};
+el('reset').onclick=()=>{['url','audience','focus','cta','avoid'].forEach(i=>el(i).value=''); el('tone').value='edukatif'; el('format').value='bundle'; el('count').value='5'; el('out').textContent=''; el('chars').textContent='0'; el('status').textContent='-'};
+document.querySelectorAll('[data-mode]').forEach(x=>x.onclick=()=>{const m=x.dataset.mode; if(m==='review'){el('tone').value='edukatif'; el('format').value='bundle'} if(m==='thread'){el('tone').value='tajam'; el('format').value='thread'} if(m==='viral'){el('tone').value='tajam'; el('format').value='all'; el('count').value='7'} generate()});
+</script>
+</body>
+</html>
